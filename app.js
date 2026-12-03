@@ -1,43 +1,601 @@
+
 import { firebaseConfig } from './firebase-config.js';
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js';
-import { getFirestore, doc, onSnapshot, setDoc, enableIndexedDbPersistence } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
-import { getAuth, signInWithEmailAndPassword, createUserWithEmailAndPassword, onAuthStateChanged } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js';
-const $=id=>document.getElementById(id); const KEY='icici-trading-tracker-v1';
-const seed=[
-{date:'11-May-2026',type:'Intraday',stock:'ICINIF',buyQty:1,buyPrice:269.46,sellQty:1,sellPrice:269.4,notes:'Closed (P&L Statement)',manualPnl:-0.26},
-{date:'28-Oct-2026',type:'Intraday',stock:'PUNBAN (PNB)',buyQty:42,buyPrice:121,sellQty:42,sellPrice:120.95,notes:'Closed (P&L Statement)',manualPnl:-6.04},
-{date:'29-Oct-2026',type:'Intraday',stock:'JIOPLA',buyQty:5,buyPrice:1468.3,sellQty:5,sellPrice:1384,notes:'Closed (P&L Statement)',manualPnl:-426.92},
-{date:'25-Sep / 12-Oct',type:'Delivery',stock:'PUNBAN (PNB)',buyQty:1,buyPrice:116.47,sellQty:1,sellPrice:115.4,notes:'Closed (P&L Statement)',manualPnl:-1.86},
-{date:'23-Nov / 01-Dec',type:'Delivery',stock:'PUNBAN (PNB)',buyQty:34,buyPrice:150.65,sellQty:34,sellPrice:152,notes:'Closed (+₹9.30 Profit)',manualPnl:9.30},
-{date:'Oct–Dec DP Fee',type:'Delivery',stock:'DP Charges (Delivery Sells)',buyQty:0,buyPrice:0,sellQty:0,sellPrice:0,notes:'Bank Debits (~2-3 Delivery Sells)',manualPnl:-54},
-{date:'02-Dec-2026',type:'Intraday',stock:'PUNBAN (PNB)',buyQty:150,buyPrice:149,sellQty:150,sellPrice:148.86,notes:'Closed (02-Dec Contract Note)'},
-{date:'02-Dec-2026',type:'Delivery',stock:'CENTRALBK',buyQty:21,buyPrice:33.55,sellQty:0,sellPrice:0,notes:'OPEN HOLDING (21 Shares)'}
-];
-let trades=load(); let db=null, auth=null, docRef=null, stopSync=null, saveTimer; let editingId=null;
-function load(){try{const v=JSON.parse(localStorage.getItem(KEY));return Array.isArray(v)?v.map((t,i)=>({...t,id:t.id||`legacy-${i}-${String(t.stock||'trade').replace(/[^a-z0-9]/gi,'')}`})):seed.map((t,i)=>({...t,id:`seed-${i}`}))}catch{return seed.map((t,i)=>({...t,id:`seed-${i}`}))}}
-function saveLocal(){localStorage.setItem(KEY,JSON.stringify(trades));}
-function charges(type,q,p,isSell=false){if(q<=0||p<=0)return 0;const turnover=q*p;if(type==='Delivery'){let brokerage=Math.max(.0029*turnover,.1*q);let stt=.001*turnover;let exchange=.0000307*turnover;let gst=.18*(brokerage+exchange);let stamp=isSell?0:.00015*turnover;let dp=isSell?18:0;return brokerage+stt+exchange+gst+stamp+dp;}let brokerage=.00029*turnover;let exchange=.0000307*turnover;let gst=.18*(brokerage+exchange);let stt=isSell?.00025*turnover:.00003*turnover;return brokerage+exchange+gst+stt;}
-function tradeBreakdown(t){if(Number.isFinite(t.manualPnl))return {buyValue:(+t.buyQty||0)*(+t.buyPrice||0),sellValue:(+t.sellQty||0)*(+t.sellPrice||0),gross:null,fees:null,net:t.manualPnl,statement:true};const bq=+t.buyQty||0,bp=+t.buyPrice||0,sq=+t.sellQty||0,sp=+t.sellPrice||0;const buyValue=bq*bp,sellValue=sq*sp,buyFee=charges(t.type,bq,bp,false),sellFee=charges(t.type,sq,sp,true),gross=(sq>0&&sp>0)?sq*(sp-bp):0;return {buyValue,sellValue,gross,fees:buyFee+sellFee,net:gross-buyFee-sellFee,statement:false};}
-function pnl(t){return tradeBreakdown(t).net;}
-function money(n){return '₹'+Number(n||0).toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2})}
-function render(){const total=trades.reduce((a,t)=>a+pnl(t),0);const realized=trades.filter(t=>+t.sellQty>0&&+t.sellPrice>0).reduce((a,t)=>a+pnl(t),0);$('totalPnl').textContent=money(total);$('totalPnl').className=total>=0?'positive':'negative';$('realizedPnl').textContent=money(realized);$('realizedPnl').className=realized>=0?'positive':'negative';$('closedCount').textContent=trades.filter(t=>+t.sellQty>0&&+t.sellPrice>0).length;$('openCount').textContent=trades.filter(t=>+t.buyQty>0&&(+t.sellQty===0||+t.sellPrice===0)).length;$('tradeRows').innerHTML=trades.map(t=>{const d=tradeBreakdown(t),v=d.net;return `<tr><td>${esc(t.date)}</td><td>${esc(t.type)}</td><td><b>${esc(t.stock)}</b></td><td>${t.buyQty}</td><td>${money(t.buyPrice)}</td><td>${t.sellQty}</td><td>${money(t.sellPrice)}</td><td>${money(d.buyValue)}</td><td>${money(d.sellValue)}</td><td class="${d.gross===null?'':d.gross>=0?'positive':'negative'}">${d.gross===null?'Statement':money(d.gross)}</td><td>${d.fees===null?'Included':money(d.fees)}</td><td>${esc(t.notes||'')}</td><td class="${v>=0?'positive':'negative'}">${money(v)}</td><td class="row-actions"><button type="button" class="edit-btn" data-edit="${esc(t.id)}">Edit</button> <button type="button" class="delete-btn" data-delete="${esc(t.id)}">Delete</button></td></tr>`}).join('');renderScenarios();}
-function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
-function renderScenarios(){const loss=Math.abs(Math.min(0,trades.reduce((a,t)=>a+pnl(t),0)));const scenarios=[['CENTRALBK · Current 21 shares',21,33.55,0],['CENTRALBK · 130 shares',130,33.54,0],['CENTRALBK · 130 shares + ₹500 profit',130,33.54,500]];$('scenarioList').innerHTML=scenarios.map(([name,q,p,profit])=>`<div class="scenario"><span>${name}<br><small class="muted">Qty ${q} · Buy ${money(p)}</small></span><b>${money(targetPrice('Delivery',q,p,loss,profit))}</b></div>`).join('');}
-function targetPrice(type,q,buy,loss,profit){if(!q||!buy)return 0;let lo=buy,hi=buy*10;for(let i=0;i<100;i++){const mid=(lo+hi)/2;const net=q*(mid-buy)-charges(type,q,buy,false)-charges(type,q,mid,true);if(net>=loss+profit)hi=mid;else lo=mid;}return Math.ceil(hi*100)/100;}
-function syncStatus(msg,cls=''){const el=$('syncState');el.textContent='● '+msg;el.className='sync '+cls;}
-function queueSync(){if(!db||!docRef)return;clearTimeout(saveTimer);saveTimer=setTimeout(async()=>{try{await setDoc(docRef,{trades,updatedAt:Date.now()});syncStatus('Synced','live')}catch(e){syncStatus('Backup pending · reconnect internet','error');console.error(e)}},450)}
-async function initSync(){if(!firebaseConfig){syncStatus('Local mode');return;}try{const app=initializeApp(firebaseConfig);db=getFirestore(app);try{await enableIndexedDbPersistence(db);syncStatus('Offline storage ready','live')}catch(e){if(e.code==='failed-precondition'||e.code==='unimplemented'){console.warn('Persistent cache unavailable:',e.code)}else{console.warn(e)}}auth=getAuth(app);$('cloudLogin').classList.remove('hidden');onAuthStateChanged(auth,user=>{if(!user){docRef=null;syncStatus(navigator.onLine?'Sign in to back up':'Offline · sign in required');return;}if(stopSync)stopSync();docRef=doc(db,'privateTrackers',user.uid);stopSync=onSnapshot(docRef,snap=>{if(snap.exists()&&Array.isArray(snap.data().trades)){trades=snap.data().trades;saveLocal();render();}else queueSync();syncStatus(navigator.onLine?'Backed up · offline ready':'Offline · changes will upload later','live')},e=>{syncStatus('Backup pending · reconnect internet','error');console.error(e)});});$('cloudSignIn').onclick=async()=>{try{await signInWithEmailAndPassword(auth,$('cloudEmail').value.trim(),$('cloudPassword').value);$('cloudMessage').textContent='Signed in.'}catch(e){$('cloudMessage').textContent=e.message}};$('cloudCreate').onclick=async()=>{try{await createUserWithEmailAndPassword(auth,$('cloudEmail').value.trim(),$('cloudPassword').value);$('cloudMessage').textContent='Account created. Use this same login on your other devices.'}catch(e){$('cloudMessage').textContent=e.message}};}catch(e){syncStatus('Setup required','error');console.error(e)}}
-function showDialog(){editingId=null;$('dialogTitle').textContent='Add New Trade';$('fDate').value=new Date().toISOString().slice(0,10);$('fType').value='Intraday';$('fStock').value='';$('fBuyQty').value='';$('fBuyPrice').value='';$('fSellQty').value='0';$('fSellPrice').value='0';$('fNotes').value='';$('tradeDialog').showModal();}
-function editTrade(id){const t=trades.find(x=>x.id===id);if(!t)return;editingId=id;$('dialogTitle').textContent='Edit Trade';$('fDate').value=/^\d{4}-\d{2}-\d{2}$/.test(t.date)?t.date:new Date().toISOString().slice(0,10);$('fType').value=t.type||'Intraday';$('fStock').value=t.stock||'';$('fBuyQty').value=t.buyQty??0;$('fBuyPrice').value=t.buyPrice??0;$('fSellQty').value=t.sellQty??0;$('fSellPrice').value=t.sellPrice??0;$('fNotes').value=t.notes||'';$('tradeDialog').showModal();}
-$('addTop').onclick=showDialog;$('addTrade').onclick=showDialog;
-$('tradeRows').addEventListener('click',e=>{const edit=e.target.closest('[data-edit]'),del=e.target.closest('[data-delete]');if(edit)editTrade(edit.dataset.edit);if(del){const id=del.dataset.delete,t=trades.find(x=>x.id===id);if(t&&confirm(`Delete ${t.stock||'this trade'} from history? This will also update Overall Net P&L. This action cannot be undone unless you have a backup.`)){trades=trades.filter(x=>x.id!==id);saveLocal();queueSync();render();}}});
-$('tradeForm').addEventListener('submit',e=>{e.preventDefault();const t={id:editingId||`trade-${Date.now()}-${Math.random().toString(36).slice(2,8)}`,date:$('fDate').value,type:$('fType').value,stock:$('fStock').value.trim().toUpperCase(),buyQty:+$('fBuyQty').value,buyPrice:+$('fBuyPrice').value,sellQty:+$('fSellQty').value,sellPrice:+$('fSellPrice').value,notes:$('fNotes').value.trim()};if(editingId){const i=trades.findIndex(x=>x.id===editingId);if(i>=0){if(Number.isFinite(trades[i].manualPnl))delete trades[i].manualPnl;trades[i]={...trades[i],...t};}}else trades.push(t);saveLocal();queueSync();render();$('tradeDialog').close();editingId=null;});
-document.querySelectorAll('.tab').forEach(b=>b.onclick=()=>{document.querySelectorAll('.tab').forEach(x=>x.classList.toggle('active',x===b));$('tradesPanel').classList.toggle('hidden',b.dataset.tab!=='trades');$('targetPanel').classList.toggle('hidden',b.dataset.tab!=='target')});
-$('calculateTarget').onclick=()=>{const q=+$('targetQty').value,b=+$('targetBuy').value,loss=+$('targetLoss').value,profit=+$('targetProfit').value,type=$('targetType').value;const price=targetPrice(type,q,b,loss,profit);$('targetPrice').textContent=money(price);$('targetGain').textContent=`Required gain: ${((price-b)/b*100).toFixed(2)}% · Includes estimated workbook-style charges`;};
-$('exportBtn').onclick=()=>download('trading-tracker-backup.json',JSON.stringify({trades,exportedAt:new Date().toISOString()},null,2),'application/json');$('csvBtn').onclick=()=>{const rows=[['Date','Type','Stock','Buy Qty','Buy Price','Sell Qty','Sell Price','Notes','Net P&L'],...trades.map(t=>[t.date,t.type,t.stock,t.buyQty,t.buyPrice,t.sellQty,t.sellPrice,t.notes,pnl(t).toFixed(2)])];download('trading-tracker.csv',rows.map(r=>r.map(v=>'"'+String(v??'').replaceAll('"','""')+'"').join(',')).join('\n'),'text/csv')};
-function download(name,data,type){const a=document.createElement('a'),u=URL.createObjectURL(new Blob([data],{type}));a.href=u;a.download=name;a.click();URL.revokeObjectURL(u)}
-$('importFile').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{const j=JSON.parse(await f.text());const arr=Array.isArray(j)?j:j.trades;if(!Array.isArray(arr))throw Error('Invalid backup');if(confirm('Replace current trade records with imported backup?')){trades=arr;saveLocal();queueSync();render();}}catch(err){alert('Could not import this backup file.')}e.target.value=''};
-render();initSync();if('serviceWorker'in navigator)window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js').catch(()=>{}));
+import {
+  getFirestore,
+  doc,
+  onSnapshot,
+  setDoc,
+  enableIndexedDbPersistence
+} from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
+import {
+  getAuth,
+  signInWithEmailAndPassword,
+  createUserWithEmailAndPassword,
+  onAuthStateChanged
+} from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js';
 
-window.addEventListener('online',()=>{if(docRef)queueSync();syncStatus('Internet restored · backup syncing','live')});
-window.addEventListener('offline',()=>syncStatus('Offline · saved on this phone','live'));
+const $ = id => document.getElementById(id);
+const KEY = 'icici-trading-tracker-v1';
+
+const seed = [
+  {date:'11-May-2026',type:'Intraday',stock:'ICINIF',buyQty:1,buyPrice:269.46,sellQty:1,sellPrice:269.4,notes:'Closed (P&L Statement)',manualPnl:-0.26},
+  {date:'28-Oct-2026',type:'Intraday',stock:'PUNBAN (PNB)',buyQty:42,buyPrice:121,sellQty:42,sellPrice:120.95,notes:'Closed (P&L Statement)',manualPnl:-6.04},
+  {date:'29-Oct-2026',type:'Intraday',stock:'JIOPLA',buyQty:5,buyPrice:1468.3,sellQty:5,sellPrice:1384,notes:'Closed (P&L Statement)',manualPnl:-426.92},
+  {date:'25-Sep / 12-Oct',type:'Delivery',stock:'PUNBAN (PNB)',buyQty:1,buyPrice:116.47,sellQty:1,sellPrice:115.4,notes:'Closed (P&L Statement)',manualPnl:-1.86},
+  {date:'23-Nov / 01-Dec',type:'Delivery',stock:'PUNBAN (PNB)',buyQty:34,buyPrice:150.65,sellQty:34,sellPrice:152,notes:'Closed (+₹9.30 Profit)',manualPnl:9.30},
+  {date:'Oct–Dec DP Fee',type:'Delivery',stock:'DP Charges (Delivery Sells)',buyQty:0,buyPrice:0,sellQty:0,sellPrice:0,notes:'Bank Debits (~2-3 Delivery Sells)',manualPnl:-54},
+  {date:'02-Dec-2026',type:'Intraday',stock:'PUNBAN (PNB)',buyQty:150,buyPrice:149,sellQty:150,sellPrice:148.86,notes:'Closed (02-Dec Contract Note)'},
+  {date:'02-Dec-2026',type:'Delivery',stock:'CENTRALBK',buyQty:21,buyPrice:33.55,sellQty:0,sellPrice:0,notes:'OPEN HOLDING (21 Shares)'}
+];
+
+// Automatically assign IDs to old records.
+// Existing IDs and trade data are preserved.
+function normalizeTrades(list) {
+  const used = new Set();
+
+  return list.map((t, i) => {
+    const stock = String(t.stock || 'trade').replace(/[^a-z0-9]/gi, '');
+    const base = t.id != null && String(t.id).trim()
+      ? String(t.id)
+      : `legacy-${i}-${stock}`;
+
+    let id = base;
+    let suffix = 1;
+
+    while (used.has(id)) {
+      id = `${base}-${suffix++}`;
+    }
+
+    used.add(id);
+    return { ...t, id };
+  });
+}
+
+function load() {
+  try {
+    const value = JSON.parse(localStorage.getItem(KEY));
+    if (Array.isArray(value)) return normalizeTrades(value);
+  } catch (e) {
+    console.error('Local data loading error:', e);
+  }
+
+  return normalizeTrades(seed);
+}
+
+let trades = load();
+let db = null;
+let auth = null;
+let docRef = null;
+let stopSync = null;
+let saveTimer = null;
+let editingId = null;
+
+function saveLocal() {
+  localStorage.setItem(KEY, JSON.stringify(trades));
+}
+
+function charges(type, q, p, isSell = false) {
+  if (q <= 0 || p <= 0) return 0;
+
+  const turnover = q * p;
+
+  if (type === 'Delivery') {
+    const brokerage = Math.max(.0029 * turnover, .1 * q);
+    const stt = .001 * turnover;
+    const exchange = .0000307 * turnover;
+    const gst = .18 * (brokerage + exchange);
+    const stamp = isSell ? 0 : .00015 * turnover;
+    const dp = isSell ? 18 : 0;
+
+    return brokerage + stt + exchange + gst + stamp + dp;
+  }
+
+  const brokerage = .00029 * turnover;
+  const exchange = .0000307 * turnover;
+  const gst = .18 * (brokerage + exchange);
+  const stt = isSell ? .00025 * turnover : .00003 * turnover;
+
+  return brokerage + exchange + gst + stt;
+}
+
+function tradeBreakdown(t) {
+  if (Number.isFinite(t.manualPnl)) {
+    return {
+      buyValue: (+t.buyQty || 0) * (+t.buyPrice || 0),
+      sellValue: (+t.sellQty || 0) * (+t.sellPrice || 0),
+      gross: null,
+      fees: null,
+      net: t.manualPnl,
+      statement: true
+    };
+  }
+
+  const bq = +t.buyQty || 0;
+  const bp = +t.buyPrice || 0;
+  const sq = +t.sellQty || 0;
+  const sp = +t.sellPrice || 0;
+
+  const buyValue = bq * bp;
+  const sellValue = sq * sp;
+  const buyFee = charges(t.type, bq, bp, false);
+  const sellFee = charges(t.type, sq, sp, true);
+  const gross = sq > 0 && sp > 0 ? sq * (sp - bp) : 0;
+
+  return {
+    buyValue,
+    sellValue,
+    gross,
+    fees: buyFee + sellFee,
+    net: gross - buyFee - sellFee,
+    statement: false
+  };
+}
+
+function pnl(t) {
+  return tradeBreakdown(t).net;
+}
+
+function money(n) {
+  return '₹' + Number(n || 0).toLocaleString('en-IN', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2
+  });
+}
+
+function esc(s) {
+  return String(s ?? '').replace(/[&<>"']/g, c => ({
+    '&': '&amp;',
+    '<': '&lt;',
+    '>': '&gt;',
+    '"': '&quot;',
+    "'": '&#39;'
+  }[c]));
+}
+
+function render() {
+  const total = trades.reduce((a, t) => a + pnl(t), 0);
+
+  const realized = trades
+    .filter(t => +t.sellQty > 0 && +t.sellPrice > 0)
+    .reduce((a, t) => a + pnl(t), 0);
+
+  $('totalPnl').textContent = money(total);
+  $('totalPnl').className = total >= 0 ? 'positive' : 'negative';
+
+  $('realizedPnl').textContent = money(realized);
+  $('realizedPnl').className = realized >= 0 ? 'positive' : 'negative';
+
+  $('closedCount').textContent = trades.filter(
+    t => +t.sellQty > 0 && +t.sellPrice > 0
+  ).length;
+
+  $('openCount').textContent = trades.filter(
+    t => +t.buyQty > 0 && (+t.sellQty === 0 || +t.sellPrice === 0)
+  ).length;
+
+  $('tradeRows').innerHTML = trades.map(t => {
+    const d = tradeBreakdown(t);
+    const v = d.net;
+
+    return `
+      <tr>
+        <td>${esc(t.date)}</td>
+        <td>${esc(t.type)}</td>
+        <td><b>${esc(t.stock)}</b></td>
+        <td>${t.buyQty}</td>
+        <td>${money(t.buyPrice)}</td>
+        <td>${t.sellQty}</td>
+        <td>${money(t.sellPrice)}</td>
+        <td>${money(d.buyValue)}</td>
+        <td>${money(d.sellValue)}</td>
+        <td class="${d.gross === null ? '' : d.gross >= 0 ? 'positive' : 'negative'}">
+          ${d.gross === null ? 'Statement' : money(d.gross)}
+        </td>
+        <td>${d.fees === null ? 'Included' : money(d.fees)}</td>
+        <td>${esc(t.notes || '')}</td>
+        <td class="${v >= 0 ? 'positive' : 'negative'}">${money(v)}</td>
+        <td class="row-actions">
+          <button type="button" class="edit-btn" data-edit="${esc(t.id)}">Edit</button>
+          <button type="button" class="delete-btn" data-delete="${esc(t.id)}">Delete</button>
+        </td>
+      </tr>
+    `;
+  }).join('');
+
+  renderScenarios();
+}
+
+function renderScenarios() {
+  const loss = Math.abs(Math.min(
+    0,
+    trades.reduce((a, t) => a + pnl(t), 0)
+  ));
+
+  const scenarios = [
+    ['CENTRALBK · Current 21 shares', 21, 33.55, 0],
+    ['CENTRALBK · 130 shares', 130, 33.54, 0],
+    ['CENTRALBK · 130 shares + ₹500 profit', 130, 33.54, 500]
+  ];
+
+  $('scenarioList').innerHTML = scenarios.map(([name, q, p, profit]) =>
+    `<div class="scenario">
+      <span>${name}<br><small class="muted">Qty ${q} · Buy ${money(p)}</small></span>
+      <b>${money(targetPrice('Delivery', q, p, loss, profit))}</b>
+    </div>`
+  ).join('');
+}
+
+function targetPrice(type, q, buy, loss, profit) {
+  if (!q || !buy) return 0;
+
+  let lo = buy;
+  let hi = buy * 10;
+
+  for (let i = 0; i < 100; i++) {
+    const mid = (lo + hi) / 2;
+    const net = q * (mid - buy)
+      - charges(type, q, buy, false)
+      - charges(type, q, mid, true);
+
+    if (net >= loss + profit) hi = mid;
+    else lo = mid;
+  }
+
+  return Math.ceil(hi * 100) / 100;
+}
+
+function syncStatus(msg, cls = '') {
+  const el = $('syncState');
+  el.textContent = '● ' + msg;
+  el.className = 'sync ' + cls;
+}
+
+function queueSync() {
+  if (!db || !docRef) return;
+
+  clearTimeout(saveTimer);
+
+  saveTimer = setTimeout(async () => {
+    try {
+      await setDoc(docRef, {
+        trades,
+        updatedAt: Date.now()
+      });
+
+      syncStatus('Synced', 'live');
+    } catch (e) {
+      syncStatus('Backup pending · reconnect internet', 'error');
+      console.error(e);
+    }
+  }, 450);
+}
+
+async function initSync() {
+  if (!firebaseConfig) {
+    syncStatus('Local mode');
+    return;
+  }
+
+  try {
+    const app = initializeApp(firebaseConfig);
+    db = getFirestore(app);
+
+    try {
+      await enableIndexedDbPersistence(db);
+      syncStatus('Offline storage ready', 'live');
+    } catch (e) {
+      if (
+        e.code === 'failed-precondition' ||
+        e.code === 'unimplemented'
+      ) {
+        console.warn('Persistent cache unavailable:', e.code);
+      } else {
+        console.warn(e);
+      }
+    }
+
+    auth = getAuth(app);
+    $('cloudLogin').classList.remove('hidden');
+
+    onAuthStateChanged(auth, user => {
+      if (!user) {
+        docRef = null;
+        syncStatus(
+          navigator.onLine ? 'Sign in to back up' : 'Offline · sign in required'
+        );
+        return;
+      }
+
+      if (stopSync) stopSync();
+
+      docRef = doc(db, 'privateTrackers', user.uid);
+
+      stopSync = onSnapshot(docRef, snap => {
+        if (snap.exists() && Array.isArray(snap.data().trades)) {
+          const cloudTrades = snap.data().trades;
+
+          // Fix missing or duplicate IDs in old Firebase records.
+          const normalized = normalizeTrades(cloudTrades);
+          const idsChanged = cloudTrades.some(
+            (t, i) => t.id !== normalized[i].id
+          );
+
+          trades = normalized;
+          saveLocal();
+          render();
+
+          // Save corrected IDs to Firebase.
+          if (idsChanged) queueSync();
+        } else {
+          queueSync();
+        }
+
+        syncStatus(
+          navigator.onLine
+            ? 'Backed up · offline ready'
+            : 'Offline · changes will upload later',
+          'live'
+        );
+      }, e => {
+        syncStatus('Backup pending · reconnect internet', 'error');
+        console.error(e);
+      });
+    });
+
+    $('cloudSignIn').onclick = async () => {
+      try {
+        await signInWithEmailAndPassword(
+          auth,
+          $('cloudEmail').value.trim(),
+          $('cloudPassword').value
+        );
+        $('cloudMessage').textContent = 'Signed in.';
+      } catch (e) {
+        $('cloudMessage').textContent = e.message;
+      }
+    };
+
+    $('cloudCreate').onclick = async () => {
+      try {
+        await createUserWithEmailAndPassword(
+          auth,
+          $('cloudEmail').value.trim(),
+          $('cloudPassword').value
+        );
+        $('cloudMessage').textContent =
+          'Account created. Use this same login on your other devices.';
+      } catch (e) {
+        $('cloudMessage').textContent = e.message;
+      }
+    };
+
+  } catch (e) {
+    syncStatus('Setup required', 'error');
+    console.error(e);
+  }
+}
+
+function showDialog() {
+  editingId = null;
+
+  $('dialogTitle').textContent = 'Add New Trade';
+  $('fDate').value = new Date().toISOString().slice(0, 10);
+  $('fType').value = 'Intraday';
+  $('fStock').value = '';
+  $('fBuyQty').value = '';
+  $('fBuyPrice').value = '';
+  $('fSellQty').value = '0';
+  $('fSellPrice').value = '0';
+  $('fNotes').value = '';
+
+  $('tradeDialog').showModal();
+}
+
+function editTrade(id) {
+  const t = trades.find(x => String(x.id) === String(id));
+
+  if (!t) {
+    alert('Trade record not found. Please refresh the app.');
+    return;
+  }
+
+  editingId = t.id;
+
+  $('dialogTitle').textContent = 'Edit Trade';
+  $('fDate').value = /^\d{4}-\d{2}-\d{2}$/.test(t.date)
+    ? t.date
+    : new Date().toISOString().slice(0, 10);
+
+  $('fType').value = t.type || 'Intraday';
+  $('fStock').value = t.stock || '';
+  $('fBuyQty').value = t.buyQty ?? 0;
+  $('fBuyPrice').value = t.buyPrice ?? 0;
+  $('fSellQty').value = t.sellQty ?? 0;
+  $('fSellPrice').value = t.sellPrice ?? 0;
+  $('fNotes').value = t.notes || '';
+
+  $('tradeDialog').showModal();
+}
+
+$('addTop').onclick = showDialog;
+$('addTrade').onclick = showDialog;
+
+// Edit and Delete handler for both old and new trades.
+$('tradeRows').addEventListener('click', e => {
+  const edit = e.target.closest('[data-edit]');
+  const del = e.target.closest('[data-delete]');
+
+  if (edit) {
+    editTrade(edit.dataset.edit);
+    return;
+  }
+
+  if (del) {
+    const id = del.dataset.delete;
+    const t = trades.find(x => String(x.id) === String(id));
+
+    if (!t) {
+      alert('Trade record not found. Please refresh the app.');
+      return;
+    }
+
+    if (confirm(
+      `Delete ${t.stock || 'this trade'} from history? This will also update Overall Net P&L. This action cannot be undone unless you have a backup.`
+    )) {
+      trades = trades.filter(x => String(x.id) !== String(id));
+
+      saveLocal();
+      render();
+      queueSync();
+    }
+  }
+});
+
+$('tradeForm').addEventListener('submit', e => {
+  e.preventDefault();
+
+  const t = {
+    id: editingId || `trade-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+    date: $('fDate').value,
+    type: $('fType').value,
+    stock: $('fStock').value.trim().toUpperCase(),
+    buyQty: +$('fBuyQty').value,
+    buyPrice: +$('fBuyPrice').value,
+    sellQty: +$('fSellQty').value,
+    sellPrice: +$('fSellPrice').value,
+    notes: $('fNotes').value.trim()
+  };
+
+  if (editingId) {
+    const i = trades.findIndex(x => String(x.id) === String(editingId));
+
+    if (i >= 0) {
+      if (Number.isFinite(trades[i].manualPnl)) {
+        delete trades[i].manualPnl;
+      }
+
+      trades[i] = { ...trades[i], ...t };
+    }
+  } else {
+    trades.push(t);
+  }
+
+  saveLocal();
+  render();
+  queueSync();
+
+  $('tradeDialog').close();
+  editingId = null;
+});
+
+document.querySelectorAll('.tab').forEach(b => {
+  b.onclick = () => {
+    document.querySelectorAll('.tab').forEach(x =>
+      x.classList.toggle('active', x === b)
+    );
+
+    $('tradesPanel').classList.toggle(
+      'hidden',
+      b.dataset.tab !== 'trades'
+    );
+
+    $('targetPanel').classList.toggle(
+      'hidden',
+      b.dataset.tab !== 'target'
+    );
+  };
+});
+
+$('calculateTarget').onclick = () => {
+  const q = +$('targetQty').value;
+  const b = +$('targetBuy').value;
+  const loss = +$('targetLoss').value;
+  const profit = +$('targetProfit').value;
+  const type = $('targetType').value;
+
+  const price = targetPrice(type, q, b, loss, profit);
+
+  $('targetPrice').textContent = money(price);
+  $('targetGain').textContent =
+    `Required gain: ${((price - b) / b * 100).toFixed(2)}% · Includes estimated workbook-style charges`;
+};
+
+$('exportBtn').onclick = () => {
+  download(
+    'trading-tracker-backup.json',
+    JSON.stringify({ trades, exportedAt: new Date().toISOString() }, null, 2),
+    'application/json'
+  );
+};
+
+$('csvBtn').onclick = () => {
+  const rows = [
+    ['Date', 'Type', 'Stock', 'Buy Qty', 'Buy Price', 'Sell Qty', 'Sell Price', 'Notes', 'Net P&L'],
+    ...trades.map(t => [
+      t.date, t.type, t.stock, t.buyQty, t.buyPrice,
+      t.sellQty, t.sellPrice, t.notes, pnl(t).toFixed(2)
+    ])
+  ];
+
+  download(
+    'trading-tracker.csv',
+    rows.map(r =>
+      r.map(v => '"' + String(v ?? '').replaceAll('"', '""') + '"').join(',')
+    ).join('\n'),
+    'text/csv'
+  );
+};
+
+function download(name, data, type) {
+  const a = document.createElement('a');
+  const u = URL.createObjectURL(new Blob([data], { type }));
+
+  a.href = u;
+  a.download = name;
+  a.click();
+
+  URL.revokeObjectURL(u);
+}
+
+$('importFile').onchange = async e => {
+  const f = e.target.files[0];
+  if (!f) return;
+
+  try {
+    const j = JSON.parse(await f.text());
+    const arr = Array.isArray(j) ? j : j.trades;
+
+    if (!Array.isArray(arr)) throw Error('Invalid backup');
+
+    if (confirm('Replace current trade records with imported backup?')) {
+      trades = normalizeTrades(arr);
+      saveLocal();
+      render();
+      queueSync();
+    }
+  } catch (err) {
+    alert('Could not import this backup file.');
+  }
+
+  e.target.value = '';
+};
+
+render();
+initSync();
+
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('./sw.js').catch(console.error);
+  });
+}
+
+window.addEventListener('online', () => {
+  if (docRef) queueSync();
+  syncStatus('Internet restored · backup syncing', 'live');
+});
+
+window.addEventListener('offline', () => {
+  syncStatus('Offline · saved on this phone', 'live');
+});
+  
