@@ -67,6 +67,7 @@ function tradeBreakdown(t) {
   };
 }
 
-function pnl(t) {
-// ... existing code ...
+function render() {
+  // Always sort trades chronologically by date before rendering
+  const sortedTrades = [...trades].sort((a, b) => (a.date || '').localeCompare(b.date || ''));
 ```
