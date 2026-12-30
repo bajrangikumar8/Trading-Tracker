@@ -1,5 +1,5 @@
-
-const CACHE = 'trading-tracker-v4';
+```javascript
+const CACHE = 'trading-tracker-v5';
 
 const FILES = [
   './',
@@ -52,3 +52,4 @@ self.addEventListener('fetch', event => {
     );
   }
 });
+```
