@@ -1,4 +1,5 @@
-```javascript
+// ... existing code ...
+import { firebaseConfig } from './firebase-config.js';
 // ... existing code ...
 function saveLocal() {
   localStorage.setItem(KEY, JSON.stringify(trades));
@@ -67,7 +68,31 @@ function tradeBreakdown(t) {
   };
 }
 
+function pnl(t) {
+// ... existing code ...
 function render() {
   // Always sort trades chronologically by date before rendering
   const sortedTrades = [...trades].sort((a, b) => (a.date || '').localeCompare(b.date || ''));
-```
+
+  const total = sortedTrades.reduce((a, t) => a + pnl(t), 0);
+
+  const realized = sortedTrades
+    .filter(t => +t.sellQty > 0 && +t.sellPrice > 0)
+    .reduce((a, t) => a + pnl(t), 0);
+
+  $('totalPnl').textContent = money(total);
+  $('totalPnl').className = total >= 0 ? 'positive' : 'negative';
+
+  $('realizedPnl').textContent = money(realized);
+  $('realizedPnl').className = realized >= 0 ? 'positive' : 'negative';
+
+  $('closedCount').textContent = sortedTrades.filter(
+    t => +t.sellQty > 0 && +t.sellPrice > 0
+  ).length;
+
+  $('openCount').textContent = sortedTrades.filter(
+    t => +t.buyQty > 0 && (+t.sellQty === 0 || +t.sellPrice === 0)
+  ).length;
+
+  $('tradeRows').innerHTML = sortedTrades.map(t => {
+// ... existing code ...
