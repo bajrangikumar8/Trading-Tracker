@@ -473,11 +473,20 @@ $('tradeForm').addEventListener('submit', e => {
     const i = trades.findIndex(x => String(x.id) === String(editingId));
 
     if (i >= 0) {
-      if (Number.isFinite(trades[i].manualPnl)) {
-        delete trades[i].manualPnl;
+      const old = trades[i];
+      const numbersChanged =
+        old.type !== t.type ||
+        +old.buyQty !== t.buyQty ||
+        +old.buyPrice !== t.buyPrice ||
+        +old.sellQty !== t.sellQty ||
+        +old.sellPrice !== t.sellPrice;
+
+      // Only clear manualPnl if trade type, quantity, or price was actually changed
+      if (numbersChanged && Number.isFinite(old.manualPnl)) {
+        delete old.manualPnl;
       }
 
-      trades[i] = { ...trades[i], ...t };
+      trades[i] = { ...old, ...t };
     }
   } else {
     trades.push(t);
