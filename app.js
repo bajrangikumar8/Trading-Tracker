@@ -75,7 +75,6 @@ function saveLocal() {
   localStorage.setItem(KEY, JSON.stringify(trades));
 }
 
-// Exact ICICI Direct & NSE charges formula (matches P&L statement without manual adjustments)
 function charges(type, q, p, isSell = false) {
   if (q <= 0 || p <= 0) return 0;
 
@@ -92,7 +91,6 @@ function charges(type, q, p, isSell = false) {
     return brokerage + stt + exchange + sebi + gst + stamp;
   }
 
-  // Intraday: STT only on Sell (0.025%), Stamp Duty only on Buy (0.003%), plus SEBI charges
   const brokerage = 0.00029 * turnover;
   const exchange = 0.0000307 * turnover;
   const sebi = 0.000001 * turnover;
@@ -127,7 +125,6 @@ function tradeBreakdown(t) {
   const isClosed = sq > 0 && sp > 0;
   const gross = isClosed ? sq * (sp - bp) : 0;
 
-  // For Open Holdings (not yet sold), show buy fees in table but keep Net P&L as 0 until closed
   return {
     buyValue,
     sellValue,
@@ -160,8 +157,8 @@ function esc(s) {
 }
 
 function render() {
-  // Always sort trades chronologically by date before rendering
-  const sortedTrades = [...trades].sort((a, b) => (a.date || '').localeCompare(b.date || ''));
+  // Always sort trades newest-first (latest date at the top) before rendering
+  const sortedTrades = [...trades].sort((a, b) => (b.date || '').localeCompare(a.date || ''));
 
   const filteredTrades = sortedTrades.filter(t => {
     const matchSearch = !searchQuery || (t.stock || '').toLowerCase().includes(searchQuery);
@@ -177,7 +174,6 @@ function render() {
     .filter(t => +t.sellQty > 0 && +t.sellPrice > 0)
     .reduce((a, t) => a + pnl(t), 0);
 
-  // Calculate Today's Net P&L based on local YYYY-MM-DD date
   const now = new Date();
   const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
   const todayTrades = sortedTrades.filter(t => t.date === todayStr);
@@ -233,47 +229,6 @@ function render() {
       </tr>
     `;
   }).join('');
-
-  renderScenarios();
-}
-
-function renderScenarios() {
-  const loss = Math.abs(Math.min(
-    0,
-    trades.reduce((a, t) => a + pnl(t), 0)
-  ));
-
-  const scenarios = [
-    ['CENTRALBK · Current 21 shares', 21, 33.55, 0],
-    ['CENTRALBK · 130 shares', 130, 33.54, 0],
-    ['CENTRALBK · 130 shares + ₹500 profit', 130, 33.54, 500]
-  ];
-
-  $('scenarioList').innerHTML = scenarios.map(([name, q, p, profit]) =>
-    `<div class="scenario">
-      <span>${name}<br><small class="muted">Qty ${q} · Buy ${money(p)}</small></span>
-      <b>${money(targetPrice('Delivery', q, p, loss, profit))}</b>
-    </div>`
-  ).join('');
-}
-
-function targetPrice(type, q, buy, loss, profit) {
-  if (!q || !buy) return 0;
-
-  let lo = buy;
-  let hi = buy * 10;
-
-  for (let i = 0; i < 100; i++) {
-    const mid = (lo + hi) / 2;
-    const net = q * (mid - buy)
-      - charges(type, q, buy, false)
-      - charges(type, q, mid, true);
-
-    if (net >= loss + profit) hi = mid;
-    else lo = mid;
-  }
-
-  return Math.ceil(hi * 100) / 100;
 }
 
 function syncStatus(msg, cls = '') {
@@ -340,7 +295,6 @@ async function initSync() {
         return;
       }
 
-      // Sign in hone ke baad login box chhupa dein aur Logout button dikhayein
       $('cloudLogin').classList.add('hidden');
       if ($('logoutBtn')) $('logoutBtn').classList.remove('hidden');
 
@@ -459,7 +413,6 @@ function editTrade(id) {
 $('addTop').onclick = showDialog;
 $('addTrade').onclick = showDialog;
 
-// Search & Filter events
 if ($('searchStock')) {
   $('searchStock').addEventListener('input', e => {
     searchQuery = e.target.value.trim().toLowerCase();
@@ -532,7 +485,6 @@ $('tradeForm').addEventListener('submit', e => {
         +old.sellQty !== t.sellQty ||
         +old.sellPrice !== t.sellPrice;
 
-      // Only clear manualPnl if trade type, quantity, or price was actually changed
       if (numbersChanged && Number.isFinite(old.manualPnl)) {
         delete old.manualPnl;
       }
@@ -550,38 +502,6 @@ $('tradeForm').addEventListener('submit', e => {
   $('tradeDialog').close();
   editingId = null;
 });
-
-document.querySelectorAll('.tab').forEach(b => {
-  b.onclick = () => {
-    document.querySelectorAll('.tab').forEach(x =>
-      x.classList.toggle('active', x === b)
-    );
-
-    $('tradesPanel').classList.toggle(
-      'hidden',
-      b.dataset.tab !== 'trades'
-    );
-
-    $('targetPanel').classList.toggle(
-      'hidden',
-      b.dataset.tab !== 'target'
-    );
-  };
-});
-
-$('calculateTarget').onclick = () => {
-  const q = +$('targetQty').value;
-  const b = +$('targetBuy').value;
-  const loss = +$('targetLoss').value;
-  const profit = +$('targetProfit').value;
-  const type = $('targetType').value;
-
-  const price = targetPrice(type, q, b, loss, profit);
-
-  $('targetPrice').textContent = money(price);
-  $('targetGain').textContent =
-    `Required gain: ${((price - b) / b * 100).toFixed(2)}% · Includes estimated workbook-style charges`;
-};
 
 $('exportBtn').onclick = () => {
   download(
@@ -608,6 +528,51 @@ $('csvBtn').onclick = () => {
     'text/csv'
   );
 };
+
+if ($('pdfBtn')) {
+  $('pdfBtn').onclick = () => {
+    const sorted = [...trades].sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+    const total = sorted.reduce((a, t) => a + pnl(t), 0);
+    const win = window.open('', '_blank');
+    if (!win) {
+      alert('Please allow pop-ups to export PDF.');
+      return;
+    }
+    const rowsHtml = sorted.map(t => {
+      const v = pnl(t);
+      return `<tr>
+        <td>${esc(t.date)}</td>
+        <td>${esc(t.type)}</td>
+        <td><b>${esc(t.stock)}</b></td>
+        <td>${t.buyQty}</td>
+        <td>${money(t.buyPrice)}</td>
+        <td>${t.sellQty}</td>
+        <td>${money(t.sellPrice)}</td>
+        <td>${esc(t.notes || '')}</td>
+        <td style="color:${v >= 0 ? '#059669' : '#dc2626'};font-weight:700">${money(v)}</td>
+      </tr>`;
+    }).join('');
+
+    win.document.write(`<!doctype html><html><head><title>Trading Tracker Report</title>
+      <style>
+        body{font-family:system-ui,-apple-system,sans-serif;padding:24px;color:#0f172a}
+        h1{margin:0 0 4px;font-size:22px}
+        p{margin:0 0 16px;color:#64748b;font-size:12px}
+        .summary{background:#f8fafc;border:1px solid #e2e8f0;padding:12px 16px;border-radius:8px;margin-bottom:16px;font-size:14px}
+        table{width:100%;border-collapse:collapse;font-size:11px}
+        th,td{border:1px solid #cbd5e1;padding:7px 8px;text-align:left}
+        th{background:#f1f5f9}
+        @media print{button{display:none}}
+      </style></head><body>
+      <h1>Trading Tracker Report</h1>
+      <p>By Bajrangi Kushwaha · Generated on ${new Date().toLocaleDateString('en-IN')}</p>
+      <div class="summary"><b>Overall Net P&amp;L:</b> <span style="color:${total >= 0 ? '#059669' : '#dc2626'};font-weight:700">${money(total)}</span> · <b>Total Trades:</b> ${sorted.length}</div>
+      <table><thead><tr><th>Date</th><th>Type</th><th>Stock</th><th>Buy Qty</th><th>Buy Price</th><th>Sell Qty</th><th>Sell Price</th><th>Notes</th><th>Net P&amp;L</th></tr></thead><tbody>${rowsHtml}</tbody></table>
+      <script>window.onload=()=>{window.print();}</script>
+      </body></html>`);
+    win.document.close();
+  };
+}
 
 function download(name, data, type) {
   const a = document.createElement('a');
