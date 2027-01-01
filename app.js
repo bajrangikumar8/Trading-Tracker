@@ -166,8 +166,22 @@ function render() {
     .filter(t => +t.sellQty > 0 && +t.sellPrice > 0)
     .reduce((a, t) => a + pnl(t), 0);
 
+  // Calculate Today's Net P&L based on local YYYY-MM-DD date
+  const now = new Date();
+  const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  const todayTrades = sortedTrades.filter(t => t.date === todayStr);
+  const todayTotal = todayTrades.reduce((a, t) => a + pnl(t), 0);
+
   $('totalPnl').textContent = money(total);
   $('totalPnl').className = total >= 0 ? 'positive' : 'negative';
+
+  if ($('todayPnl')) {
+    $('todayPnl').textContent = money(todayTotal);
+    $('todayPnl').className = todayTotal >= 0 ? 'positive' : 'negative';
+  }
+  if ($('todayCount')) {
+    $('todayCount').textContent = `${todayTrades.length} trade${todayTrades.length === 1 ? '' : 's'} today (${todayStr})`;
+  }
 
   $('realizedPnl').textContent = money(realized);
   $('realizedPnl').className = realized >= 0 ? 'positive' : 'negative';
