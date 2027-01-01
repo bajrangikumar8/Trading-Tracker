@@ -11,6 +11,7 @@ import {
   getAuth,
   signInWithEmailAndPassword,
   createUserWithEmailAndPassword,
+  signOut,
   onAuthStateChanged
 } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js';
 
@@ -67,6 +68,8 @@ let docRef = null;
 let stopSync = null;
 let saveTimer = null;
 let editingId = null;
+let activeFilter = 'all';
+let searchQuery = '';
 
 function saveLocal() {
   localStorage.setItem(KEY, JSON.stringify(trades));
@@ -160,6 +163,14 @@ function render() {
   // Always sort trades chronologically by date before rendering
   const sortedTrades = [...trades].sort((a, b) => (a.date || '').localeCompare(b.date || ''));
 
+  const filteredTrades = sortedTrades.filter(t => {
+    const matchSearch = !searchQuery || (t.stock || '').toLowerCase().includes(searchQuery);
+    const isOpen = +t.buyQty > 0 && (+t.sellQty === 0 || +t.sellPrice === 0);
+    const matchFilter = activeFilter === 'all'
+      || (activeFilter === 'open' ? isOpen : t.type === activeFilter);
+    return matchSearch && matchFilter;
+  });
+
   const total = sortedTrades.reduce((a, t) => a + pnl(t), 0);
 
   const realized = sortedTrades
@@ -194,7 +205,7 @@ function render() {
     t => +t.buyQty > 0 && (+t.sellQty === 0 || +t.sellPrice === 0)
   ).length;
 
-  $('tradeRows').innerHTML = sortedTrades.map(t => {
+  $('tradeRows').innerHTML = filteredTrades.map(t => {
     const d = tradeBreakdown(t);
     const v = d.net;
 
@@ -321,11 +332,17 @@ async function initSync() {
     onAuthStateChanged(auth, user => {
       if (!user) {
         docRef = null;
+        $('cloudLogin').classList.remove('hidden');
+        if ($('logoutBtn')) $('logoutBtn').classList.add('hidden');
         syncStatus(
           navigator.onLine ? 'Sign in to back up' : 'Offline · sign in required'
         );
         return;
       }
+
+      // Sign in hone ke baad login box chhupa dein aur Logout button dikhayein
+      $('cloudLogin').classList.add('hidden');
+      if ($('logoutBtn')) $('logoutBtn').classList.remove('hidden');
 
       if (stopSync) stopSync();
 
@@ -387,6 +404,10 @@ async function initSync() {
       }
     };
 
+    if ($('logoutBtn')) {
+      $('logoutBtn').onclick = () => signOut(auth);
+    }
+
   } catch (e) {
     syncStatus('Setup required', 'error');
     console.error(e);
@@ -437,6 +458,22 @@ function editTrade(id) {
 
 $('addTop').onclick = showDialog;
 $('addTrade').onclick = showDialog;
+
+// Search & Filter events
+if ($('searchStock')) {
+  $('searchStock').addEventListener('input', e => {
+    searchQuery = e.target.value.trim().toLowerCase();
+    render();
+  });
+}
+
+document.querySelectorAll('.pill').forEach(btn => {
+  btn.onclick = () => {
+    document.querySelectorAll('.pill').forEach(p => p.classList.toggle('active', p === btn));
+    activeFilter = btn.dataset.filter;
+    render();
+  };
+});
 
 $('tradeRows').addEventListener('click', e => {
   const edit = e.target.closest('[data-edit]');
