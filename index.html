@@ -33,19 +33,15 @@ h1{font-size:28px;margin:0 0 5px;letter-spacing:-.6px;font-weight:800;color:#0f1
 .stats{display:grid;grid-template-columns:repeat(3,1fr);gap:13px;margin-bottom:22px}
 .stat,.panel{background:#fff;border:1px solid #e2e8f0;border-radius:16px;padding:18px;box-shadow:0 4px 16px rgba(15,23,42,.04)}
 .stat{position:relative;overflow:hidden}
-.stat span,.target-result span{display:block;color:#64748b;font-size:12px;font-weight:600}
+.stat span{display:block;color:#64748b;font-size:12px;font-weight:600}
 .stat strong{display:block;font-size:25px;font-weight:800;margin:8px 0 4px;letter-spacing:-.6px}
 .stat small{color:#94a3b8;font-size:11px;font-weight:500}
 .positive{color:#059669!important}
 .negative{color:#dc2626!important}
-.tabs{display:flex;gap:8px;border-bottom:1px solid #e2e8f0;margin-bottom:15px}
-.tab{border:0;background:transparent;padding:12px 16px;color:#64748b;font-weight:600;font-size:13px;cursor:pointer;border-bottom:2px solid transparent}
-.tab.active{color:#0f5c49;border-color:#0f5c49;font-weight:700}
 .panel{margin-bottom:16px}
 .hidden{display:none!important}
 .section-head{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:16px}
 h2{font-size:18px;font-weight:700;margin:0 0 4px;letter-spacing:-.3px;color:#0f172a}
-h3{font-size:14px;font-weight:700}
 .table-wrap{overflow:auto;border-radius:12px;border:1px solid #edf2f7}
 table{border-collapse:collapse;width:100%;min-width:850px;font-size:12px}
 th{text-align:left;background:#f8fafc;color:#475569;font-weight:700;padding:11px 10px;white-space:nowrap;border-bottom:1px solid #e2e8f0}
@@ -57,11 +53,6 @@ td:last-child{font-weight:700}
 label{display:flex;flex-direction:column;gap:6px;font-size:12px;color:#334155;font-weight:600}
 input,select{width:100%;border:1px solid #cbd5e1;border-radius:10px;padding:11px 12px;background:#f8fafc;color:#0f172a;font:inherit;min-width:0;transition:border-color .15s,background .15s}
 input:focus,select:focus{outline:2px solid rgba(20,108,86,.18);border-color:#146c56;background:#fff}
-.target-result{background:#ecfdf5;border:1px solid #a7f3d0;border-radius:13px;padding:17px;margin-top:16px}
-.target-result strong{display:block;font-size:29px;font-weight:800;color:#065f46;margin:7px 0}
-.target-result small{color:#047857;font-weight:500}
-.saved-targets{margin-top:18px}
-.scenario{padding:11px 0;border-bottom:1px solid #f1f5f9;font-size:12px;display:flex;justify-content:space-between;gap:10px}
 .backup{display:flex;justify-content:space-between;align-items:center;gap:15px}
 .actions{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
 .actions button:not(.primary),.file-btn,.dialog-actions button:not(.primary){border:1px solid #cbd5e1;border-radius:10px;background:#fff;padding:10px 15px;color:#1e293b;font-weight:600;font-size:13px;cursor:pointer}
@@ -78,7 +69,7 @@ dialog form{padding:20px}
 .dialog-actions{justify-content:flex-end;margin-top:18px}
 .dialog-actions .primary{border:0;color:#fff;background:#146c56}
 footer{text-align:center;color:#94a3b8;font-size:11px;padding:18px}
-@media(max-width:700px){main{padding:16px 12px}.hero{align-items:flex-start}.hero .primary{padding:10px 13px;font-size:12px;white-space:nowrap}.stats{grid-template-columns:1fr 1fr;gap:10px}.stat:first-child{grid-column:1/-1}.stat{padding:15px}.stat strong{font-size:22px}.form-grid{grid-template-columns:1fr 1fr}.section-head{align-items:flex-start}.backup{align-items:flex-start;flex-direction:column}.tabs{overflow:auto}.tab{white-space:nowrap;padding:11px 12px}h1{font-size:24px}}
+@media(max-width:700px){main{padding:16px 12px}.hero{align-items:flex-start}.hero .primary{padding:10px 13px;font-size:12px;white-space:nowrap}.stats{grid-template-columns:1fr 1fr;gap:10px}.stat:first-child{grid-column:1/-1}.stat{padding:15px}.stat strong{font-size:22px}.form-grid{grid-template-columns:1fr 1fr}.section-head{align-items:flex-start}.backup{align-items:flex-start;flex-direction:column}h1{font-size:24px}}
 @media(max-width:380px){.form-grid{grid-template-columns:1fr}.stats{gap:8px}}
 @media(min-width:701px){.stats{grid-template-columns:repeat(4,1fr)}}
 .row-actions{font-weight:400!important}
@@ -121,7 +112,7 @@ footer{text-align:center;color:#94a3b8;font-size:11px;padding:18px}
     <div>
       <p class="eyebrow">YOUR PORTFOLIO OVERVIEW</p>
       <h1>Trading Dashboard</h1>
-      <p class="muted">Track trades, charges and recovery targets.</p>
+      <p class="muted">Track trades and charges.</p>
     </div>
     <button class="primary" id="addTop">＋ Add Trade</button>
   </section>
@@ -133,11 +124,6 @@ footer{text-align:center;color:#94a3b8;font-size:11px;padding:18px}
     <article class="stat"><span>Closed Trades</span><strong id="closedCount">0</strong><small>Completed buy/sell entries</small></article>
     <article class="stat"><span>Open Holdings</span><strong id="openCount">0</strong><small>Positions not yet sold</small></article>
   </section>
-
-  <nav class="tabs">
-    <button class="tab active" data-tab="trades">Trade History</button>
-    <button class="tab" data-tab="target">Target Price Finder</button>
-  </nav>
 
   <section id="tradesPanel" class="panel">
     <div class="section-head">
@@ -162,28 +148,12 @@ footer{text-align:center;color:#94a3b8;font-size:11px;padding:18px}
     <p class="footnote">Historical records are imported from your workbook. Brokerage and statutory charges are estimates based on the workbook's calculation assumptions; verify against your contract note.</p>
   </section>
 
-  <section id="targetPanel" class="panel hidden">
-    <div class="section-head">
-      <div><h2>Target Sell Price Finder</h2><p class="muted">Calculate a target price to recover cumulative loss and achieve your desired profit.</p></div>
-    </div>
-    <div class="form-grid">
-      <label>Trade Type<select id="targetType"><option>Delivery</option><option>Intraday</option></select></label>
-      <label>Stock / Scenario<input id="targetName" value="CENTRALBK"></label>
-      <label>Quantity<input id="targetQty" type="number" min="1" value="21"></label>
-      <label>Buy Price (₹)<input id="targetBuy" type="number" min="0.01" step="0.01" value="33.55"></label>
-      <label>Loss to Recover (₹)<input id="targetLoss" type="number" min="0" step="0.01"></label>
-      <label>Desired Net Profit (₹)<input id="targetProfit" type="number" min="0" step="0.01" value="0"></label>
-    </div>
-    <button class="primary" id="calculateTarget">Calculate Target</button>
-    <div class="target-result"><span>Required Sell Price</span><strong id="targetPrice">₹—</strong><small id="targetGain">Enter details and calculate</small></div>
-    <div class="saved-targets"><h3>Workbook scenarios</h3><div id="scenarioList"></div></div>
-  </section>
-
   <section class="panel backup">
     <div><h2>Data &amp; Backup</h2><p class="muted">Export your records or restore them on another device.</p></div>
     <div class="actions">
       <button id="exportBtn">Export JSON</button>
       <button id="csvBtn">Export CSV</button>
+      <button id="pdfBtn">Export PDF</button>
       <label class="file-btn">Import Backup<input id="importFile" type="file" accept=".json,application/json" hidden></label>
     </div>
   </section>
