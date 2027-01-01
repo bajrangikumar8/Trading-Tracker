@@ -1,5 +1,5 @@
 ```javascript
-const CACHE = 'trading-tracker-v6';
+const CACHE = 'trading-tracker-v7';
 
 const FILES = [
   './',
